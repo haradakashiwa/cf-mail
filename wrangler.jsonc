@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cf-mail",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // 前端静态资源；/api/* 先走 Worker
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/mcp"]
+  },
+
+  // 邮件元数据
+  "d1_databases": [
+    { "binding": "DB", "database_name": "cf-mail", "database_id": "REPLACE_WITH_YOUR_D1_ID" }
+  ],
+
+  // 原始 .eml 与附件
+  "r2_buckets": [{ "binding": "MAIL_BUCKET", "bucket_name": "cf-mail" }],
+
+  // Cloudflare Email Sending（发信域名需先 `wrangler email sending enable <domain>`）
+  "send_email": [{ "name": "EMAIL", "remote": true }],
+
+  // 定时拉取 IMAP 收件
+  "triggers": { "crons": ["*/5 * * * *"] }
+
+  // Secrets（wrangler secret put）：ADMIN_PASSWORD, APP_SECRET
+}
