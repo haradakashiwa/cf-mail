@@ -7,7 +7,7 @@ import {
 import type { Addr, OutAttachment } from "./mime";
 import { sendMessage, SendError, pickReplyFrom } from "./send";
 import { smtpVerify } from "./smtp";
-import { AiError, chat, summarize, translate, writeReply } from "./ai";
+import { AiError, chat, composeEmail, summarize, translate, writeReply } from "./ai";
 import { handleMcp } from "./mcp";
 import { getAiConfig, getSettings, LOGO_KEY, setSettings, sha256Hex, type Settings } from "./settings";
 import {
@@ -578,6 +578,36 @@ app.post("/ai/reply", async (c) => {
     draft: b.mode === "convert" ? b.input : undefined,
   });
   return c.json({ text });
+});
+
+/** 撰写邮件：mode=write 按要点写（可生成主题）；mode=polish 润色草稿 */
+app.post("/ai/compose", async (c) => {
+  const b = await c.req.json<{
+    mode: "write" | "polish";
+    account_id?: string;
+    input?: string;
+    to?: string;
+    subject?: string;
+    language?: string;
+    message_id?: string;
+    forwarding?: boolean;
+  }>();
+  if (b.mode === "polish" && !b.input?.trim()) throw new SendError("请先写下邮件内容");
+  if (b.mode === "write" && !b.input?.trim() && !b.message_id) throw new SendError("请写下邮件要点");
+  const cfg = await requireAi(c.env);
+  const acc = b.account_id ? await getAccount(c.env, b.account_id) : null;
+  const context = b.message_id ? await getMessage(c.env, b.message_id) : null;
+  const r = await composeEmail(cfg, {
+    mode: b.mode === "polish" ? "polish" : "write",
+    senderName: acc?.display_name || acc?.name || "me",
+    input: b.input ?? "",
+    to: b.to,
+    subject: b.subject,
+    language: b.language,
+    context: context ?? undefined,
+    forwarding: !!b.forwarding,
+  });
+  return c.json(r);
 });
 
 // ---------- Worker 入口 ----------

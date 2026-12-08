@@ -139,3 +139,59 @@ export function writeReply(
   }
   return chat(cfg, system, user, "medium");
 }
+
+/**
+ * 撰写新邮件 / 转发说明，或润色已有草稿。
+ * - write：按要点写邮件；subject 为空时一并生成主题
+ * - polish：润色草稿，保持草稿原语言和原意
+ * - context：转发时的原邮件，作为背景
+ */
+export async function composeEmail(
+  cfg: AiConfig,
+  opts: {
+    mode: "write" | "polish";
+    senderName: string;
+    input: string;
+    to?: string;
+    subject?: string;
+    language?: string;
+    context?: MessageRow;
+    forwarding?: boolean;
+  },
+): Promise<{ subject: string; body: string }> {
+  const wantSubject = opts.mode === "write" && !opts.subject?.trim();
+  const lang = opts.language?.trim() || cfg.language;
+  let system = `你代表 ${opts.senderName} 撰写邮件。语气自然、礼貌、简洁，符合该语言的商务邮件习惯。不要签名档，不要任何解释或前言。`;
+  if (opts.mode === "polish") {
+    system +=
+      `用户会给出一份草稿（<draft>）。请润色它：修正错别字和语病，让表达更清晰得体，` +
+      `保持草稿原来的语言、意思和大致长度，不要添加用户没说的承诺或事实。只输出润色后的正文。`;
+  } else {
+    system +=
+      `使用${lang}书写。如果需要用户决定的信息（日期、价格、名字等），用 [待填写] 占位，不要编造。` +
+      (wantSubject
+        ? `输出格式严格为：第一行是邮件主题（不要加"主题："前缀），第二行留空，之后是正文。`
+        : `只输出正文，不要主题行。`);
+  }
+
+  let user = "";
+  if (opts.context) {
+    user +=
+      (opts.forwarding ? `用户要把下面这封邮件转发出去，请写转发时附在上方的说明：\n` : `背景邮件：\n`) +
+      emailBlock(opts.context) + "\n\n";
+  }
+  if (opts.to?.trim()) user += `收件人：${opts.to.trim()}\n`;
+  if (opts.subject?.trim()) user += `主题：${opts.subject.trim()}\n`;
+  if (opts.mode === "polish") {
+    user += `\n<draft>\n${opts.input.trim()}\n</draft>`;
+  } else {
+    user += opts.input.trim()
+      ? `\n邮件要点：\n${opts.input.trim()}`
+      : `\n${opts.forwarding ? "请写一段简短的转发说明。" : "请根据以上信息写一封得体的邮件。"}`;
+  }
+
+  const out = await chat(cfg, system, user.trim(), "medium");
+  if (!wantSubject) return { subject: "", body: out };
+  const [first, ...rest] = out.split("\n");
+  return { subject: first.replace(/^(主题|Subject)\s*[:：]\s*/i, "").trim(), body: rest.join("\n").trim() };
+}

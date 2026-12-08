@@ -40,6 +40,7 @@ CF Mail 把这些邮箱收进**同一个收件箱**，部署在你自己的 Clou
 - **一键摘要**：长邮件提炼要点和待办。
 - **外文一键翻译**：英文、日文等来信翻译成系统语言，原文随时切回。
 - **中文写，外文发**：用中文写回复，一键转换为原邮件的语言；或者只写几条要点，让 AI 起草完整回复。
+- **AI 写新邮件**：写邮件、转发时只需给出要点，AI 起草正文（主题为空时一并生成），可指定任意语言；已写好的草稿可一键润色，所有改动都能撤销。
 - 支持 OpenAI 兼容接口（OpenAI、DeepSeek、通义千问、Workers AI 等）和 Anthropic Claude。
 
 ### 让 AI 助手直接处理邮件
@@ -189,7 +190,7 @@ AI 客户端  ◄──► /mcp            ──► 大模型：Anthropic SDK /
 | `worker/store.ts` | 收信解析入库、账户匹配、会话归并 |
 | `worker/smtp.ts` / `worker/imap.ts` | 基于 `cloudflare:sockets` 的 SMTP / IMAP 客户端 |
 | `worker/mime.ts` | MIME 构建（RFC 2047 编码、附件） |
-| `worker/ai.ts` | 大模型调用与摘要、翻译、回复提示词 |
+| `worker/ai.ts` | 大模型调用与摘要、翻译、回复、撰写/润色提示词 |
 | `worker/mcp.ts` | MCP 服务 |
 | `migrations/` | D1 数据库迁移 |
 | `src/` | 前端：React + Vite + Tailwind v4 + shadcn/ui |

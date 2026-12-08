@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Languages, Lock, Paperclip, Send, Sparkles, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Languages, Lock, Paperclip, PenLine, Send, Sparkles, Undo2, WandSparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,10 +98,11 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
 }) {
   const [d, setD] = useState<Draft>({ accountId: "", from: "", to: "", cc: "", bcc: "", subject: "", body: "", quote: "" });
   const [showQuote, setShowQuote] = useState(false);
-  const [aiBusy, setAiBusy] = useState<"" | "generate" | "convert">("");
+  const [aiBusy, setAiBusy] = useState<"" | "generate" | "convert" | "write" | "polish">("");
+  const [aiLang, setAiLang] = useState("");
   const [aiHint, setAiHint] = useState("");
   const [hintOpen, setHintOpen] = useState(false);
-  const [undoBody, setUndoBody] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ body: string; subject: string } | null>(null);
   const [showCc, setShowCc] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
@@ -117,7 +118,8 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
     setFiles([]);
     setShowQuote(false);
     setAiHint("");
-    setUndoBody(null);
+    setAiLang("");
+    setUndo(null);
     // 回复时光标放在正文开头，其它情况聚焦收件人
     setTimeout(() => {
       if (init.mode === "reply" || init.mode === "replyAll") {
@@ -167,10 +169,41 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
       const r = await api<{ text: string }>("/ai/reply", {
         body: { message_id: init.message.id, mode, input: mode === "convert" ? own : aiHint },
       });
-      setUndoBody(d.body);
+      setUndo({ body: d.body, subject: d.subject });
       setD((prev) => ({ ...prev, body: r.text.trim() + sig }));
       setHintOpen(false);
       toast.success(mode === "convert" ? "已转换为原邮件语言" : "已生成回复草稿，请检查后发送");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setAiBusy("");
+    }
+  }
+
+  /** 写新邮件 / 转发说明（write），或润色当前草稿（polish） */
+  async function runCompose(mode: "write" | "polish") {
+    const [own, sig] = splitSignature(d.body, account);
+    if (mode === "polish" && !own.trim()) return toast.error("请先写下邮件内容");
+    const forwarding = init?.mode === "forward";
+    if (mode === "write" && !aiHint.trim() && !forwarding) return toast.error("请写下邮件要点");
+    setAiBusy(mode);
+    try {
+      const r = await api<{ subject: string; body: string }>("/ai/compose", {
+        body: {
+          mode,
+          account_id: d.accountId,
+          input: mode === "polish" ? own : aiHint,
+          to: d.to,
+          subject: d.subject,
+          language: aiLang || ai.language,
+          message_id: forwarding ? init?.message?.id : undefined,
+          forwarding,
+        },
+      });
+      setUndo({ body: d.body, subject: d.subject });
+      setD((prev) => ({ ...prev, body: r.body.trim() + sig, subject: r.subject || prev.subject }));
+      setHintOpen(false);
+      toast.success(mode === "polish" ? "已润色，请检查后发送" : "已生成邮件草稿，请检查后发送");
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -289,43 +322,86 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
           <Input value={d.subject} onChange={set("subject")} placeholder="主题" />
         </div>
 
-        {ai.enabled && replying && (
+        {ai.enabled && (
           <div className="flex flex-wrap items-center gap-2">
-            <Popover open={hintOpen} onOpenChange={setHintOpen}>
-              <PopoverTrigger asChild>
-                <Button size="sm" variant="outline" disabled={!!aiBusy}>
-                  {aiBusy === "generate" ? <Spinner /> : <Sparkles />}AI 生成回复
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-80">
-                <PopoverHeader>
-                  <PopoverTitle>AI 生成回复</PopoverTitle>
-                  <PopoverDescription>回复会使用原邮件的语言。要点可以用{ai.language}写，留空则自动拟稿。</PopoverDescription>
-                </PopoverHeader>
-                <Textarea
-                  rows={3}
-                  value={aiHint}
-                  onChange={(e) => setAiHint(e.target.value)}
-                  placeholder="例如：感谢询价，报价下周一发出"
-                  className="mt-2"
-                />
-                <Button size="sm" className="mt-2 w-full" disabled={!!aiBusy} onClick={() => runAi("generate")}>
-                  {aiBusy === "generate" && <Spinner />}生成
-                </Button>
-              </PopoverContent>
-            </Popover>
+            {replying ? (
+              <Popover open={hintOpen} onOpenChange={setHintOpen}>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="outline" disabled={!!aiBusy}>
+                    {aiBusy === "generate" ? <Spinner /> : <Sparkles />}AI 生成回复
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80">
+                  <PopoverHeader>
+                    <PopoverTitle>AI 生成回复</PopoverTitle>
+                    <PopoverDescription>回复会使用原邮件的语言。要点可以用{ai.language}写，留空则自动拟稿。</PopoverDescription>
+                  </PopoverHeader>
+                  <Textarea
+                    rows={3}
+                    value={aiHint}
+                    onChange={(e) => setAiHint(e.target.value)}
+                    placeholder="例如：感谢询价，报价下周一发出"
+                    className="mt-2"
+                  />
+                  <Button size="sm" className="mt-2 w-full" disabled={!!aiBusy} onClick={() => runAi("generate")}>
+                    {aiBusy === "generate" && <Spinner />}生成
+                  </Button>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <Popover open={hintOpen} onOpenChange={setHintOpen}>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="outline" disabled={!!aiBusy}>
+                    {aiBusy === "write" ? <Spinner /> : <PenLine />}
+                    {init?.mode === "forward" ? "AI 写转发说明" : "AI 撰写"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80">
+                  <PopoverHeader>
+                    <PopoverTitle>{init?.mode === "forward" ? "AI 写转发说明" : "AI 撰写邮件"}</PopoverTitle>
+                    <PopoverDescription>
+                      {init?.mode === "forward"
+                        ? "AI 会参考被转发的邮件，要点留空则自动拟写。"
+                        : "写下要点即可，主题为空时会一并生成。"}
+                      当前正文会被替换，可撤销。
+                    </PopoverDescription>
+                  </PopoverHeader>
+                  <Textarea
+                    rows={4}
+                    value={aiHint}
+                    onChange={(e) => setAiHint(e.target.value)}
+                    placeholder={
+                      init?.mode === "forward"
+                        ? "例如：请财务确认这笔付款"
+                        : "例如：约李经理下周二下午开会，讨论 Q3 预算，请他确认时间"
+                    }
+                    className="mt-2"
+                  />
+                  <InputGroup className="mt-2">
+                    <InputGroupAddon><InputGroupText className="whitespace-nowrap">语言</InputGroupText></InputGroupAddon>
+                    <InputGroupInput value={aiLang} onChange={(e) => setAiLang(e.target.value)} placeholder={ai.language} />
+                  </InputGroup>
+                  <Button size="sm" className="mt-2 w-full" disabled={!!aiBusy} onClick={() => runCompose("write")}>
+                    {aiBusy === "write" && <Spinner />}生成
+                  </Button>
+                </PopoverContent>
+              </Popover>
+            )}
+            <Button size="sm" variant="outline" disabled={!!aiBusy} onClick={() => runCompose("polish")} title="修正错别字和语病，让表达更得体，保持原语言">
+              {aiBusy === "polish" ? <Spinner /> : <WandSparkles />}润色
+            </Button>
             {originalForeign && (
               <Button size="sm" variant="outline" disabled={!!aiBusy} onClick={() => runAi("convert")} title="把你用系统语言写的内容改写为原邮件语言">
                 {aiBusy === "convert" ? <Spinner /> : <Languages />}转换为原邮件语言
               </Button>
             )}
-            {undoBody !== null && (
+            {undo !== null && (
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  setD((prev) => ({ ...prev, body: undoBody }));
-                  setUndoBody(null);
+                  setD((prev) => ({ ...prev, ...undo }));
+                  setUndo(null);
                 }}
               >
                 <Undo2 />撤销
