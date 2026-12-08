@@ -101,10 +101,10 @@ CF Mail 把这些邮箱收进**同一个收件箱**，部署在你自己的 Clou
 
 1. 把本仓库复制到你的 GitHub / GitLab 账号；
 2. 自动创建 D1 数据库和 R2 存储桶；
-3. 让你填写两个密钥：
-   - `ADMIN_PASSWORD`：登录密码
-   - `APP_SECRET`：会话签名与凭据加密密钥，可用 `openssl rand -hex 32` 生成。**设置后不要修改**，否则已保存的密码无法解密
+3. 让你填写 `APP_SECRET`：会话签名与凭据加密密钥，可用 `openssl rand -hex 32` 生成。**设置后不要修改**，否则已保存的密码无法解密；
 4. 构建前端、执行数据库迁移并部署 Worker。
+
+部署完成后**立即打开 Worker 地址，设置管理员密码**：首次访问会进入设置页面，第一个设置密码的人即成为管理员。
 
 部署完成后，按需开启 Cloudflare 收发信（只用 SMTP/IMAP 的账户可以跳过）：
 
@@ -115,7 +115,7 @@ npx wrangler email sending enable example.com
 
 收信：在 Cloudflare 控制台 **Email Service → Email Routing → Routing Rules** 中，把地址（或 catch-all）的动作设为 **Send to a Worker → cf-mail**。
 
-最后打开 Worker 地址登录，在「账户设置」里添加邮件来源即可。
+最后登录后台，在「账户设置」里添加邮件来源即可。
 
 ## 🛠 手动部署
 
@@ -123,12 +123,13 @@ npx wrangler email sending enable example.com
 git clone https://github.com/haradakashiwa/cf-mail.git && cd cf-mail
 npm install
 
-npx wrangler secret put ADMIN_PASSWORD
 npx wrangler secret put APP_SECRET
 
 # 构建 → 执行 D1 迁移 → 部署（D1 / R2 首次部署时自动创建）
 npm run deploy
 ```
+
+部署后打开 Worker 地址，按提示设置管理员密码。
 
 ## 📮 添加邮件来源
 
@@ -196,10 +197,10 @@ AI 客户端  ◄──► /mcp            ──► 大模型：Anthropic SDK /
 ## 💻 本地开发
 
 ```bash
-cp .dev.vars.example .dev.vars   # 修改其中的密码和密钥
+cp .dev.vars.example .dev.vars   # 修改其中的 APP_SECRET
 npm install
 npm run db:migrate:local
-npm run dev                      # wrangler (8787) + Vite (5173)，打开 http://localhost:5173
+npm run dev                      # wrangler (8787) + Vite (5173)，打开 http://localhost:5173 设置密码
 
 # 模拟收到一封邮件（发到 wrangler 端口）
 curl -X POST "http://localhost:8787/cdn-cgi/handler/email?from=a@x.com&to=you@example.com" \
@@ -210,7 +211,15 @@ curl -X POST "http://localhost:8787/cdn-cgi/handler/email?from=a@x.com&to=you@ex
 
 ## 🔒 安全说明
 
-- 单管理员密码登录，会话 Cookie 为 HttpOnly + Secure + SameSite=Strict，并校验写请求的 Origin。生产环境建议在前面再加一层 **Cloudflare Access**。
+- 管理员密码在首次访问时设置，以 PBKDF2-SHA256（加盐，10 万次迭代）哈希保存在 D1，可在「系统设置 → 常规」中修改；修改后其他设备上的登录全部失效。
+- 会话 Cookie 为 HttpOnly + Secure + SameSite=Strict，并校验写请求的 Origin。生产环境建议在前面再加一层 **Cloudflare Access**。
+- 忘记密码时，清除已保存的密码后重新访问即可再次设置（不影响邮件与账户数据）：
+
+  ```bash
+  npx wrangler d1 execute DB --remote --command "DELETE FROM settings WHERE key='admin_password_hash'"
+  ```
+
+- 从旧版本升级：若之前配置过 `ADMIN_PASSWORD` 环境变量，在网页中设置新密码之前仍可用它登录；在「系统设置」里修改一次密码后即改为使用数据库中的密码，之后可删除该变量。
 - `APP_SECRET` 同时用于加密 SMTP/IMAP 密码和大模型 API Key，更换后需要重新填写这些密码。
 - MCP 开启「允许发信」意味着持有令牌的 AI 客户端可以代你发邮件，请妥善保管令牌，不用时可随时重置。
 

@@ -43,7 +43,7 @@ export function SystemSettingsDialog({ open, onOpenChange, onChanged }: {
       <DialogContent className="flex max-h-[92svh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>系统设置</DialogTitle>
-          <DialogDescription>品牌外观、大模型与 MCP 接入</DialogDescription>
+          <DialogDescription>品牌外观、管理员密码、大模型与 MCP 接入</DialogDescription>
         </DialogHeader>
         {!settings ? (
           <div className="flex justify-center py-16"><Spinner className="size-6" /></div>
@@ -153,7 +153,59 @@ function GeneralTab({ settings, onSaved }: { settings: SystemSettings; onSaved: 
         </div>
         <FieldDescription>建议使用正方形图片（PNG / SVG），512KB 以内。同时用作浏览器标签页图标。</FieldDescription>
       </Field>
+      <FieldSeparator />
+      <PasswordForm />
     </FieldGroup>
+  );
+}
+
+function PasswordForm() {
+  const empty = { current: "", password: "", confirm: "" };
+  const [f, setF] = useState(empty);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (f.password.length < 8) return toast.error("新密码至少 8 位");
+    if (f.password !== f.confirm) return toast.error("两次输入的新密码不一致");
+    setBusy(true);
+    try {
+      await api("/password", { body: { current: f.current, password: f.password } });
+      setF(empty);
+      toast.success("密码已修改，其他设备需重新登录");
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const input = (k: keyof typeof empty, label: string, auto: string) => (
+    <Field>
+      <FieldLabel htmlFor={`pw-${k}`}>{label}</FieldLabel>
+      <Input id={`pw-${k}`} type="password" autoComplete={auto} value={f[k]} required
+        onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} />
+    </Field>
+  );
+
+  return (
+    <form onSubmit={submit}>
+      <FieldSet>
+        <FieldLegend><KeyRound className="mr-1.5 inline size-4" />管理员密码</FieldLegend>
+        <FieldGroup className="gap-4">
+          {input("current", "当前密码", "current-password")}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {input("password", "新密码", "new-password")}
+            {input("confirm", "确认新密码", "new-password")}
+          </div>
+          <div>
+            <Button type="submit" variant="outline" disabled={busy || !f.current || !f.password}>
+              {busy && <Spinner />}修改密码
+            </Button>
+          </div>
+        </FieldGroup>
+      </FieldSet>
+    </form>
   );
 }
 

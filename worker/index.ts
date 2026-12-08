@@ -1,7 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import PostalMime, { addressParser } from "postal-mime";
-import { checkPassword, createSession, decryptSecret, encryptSecret, verifySession } from "./crypto";
+import {
+  checkPassword, createSession, decryptSecret, encryptSecret, hashPassword, verifyPasswordHash, verifySession,
+} from "./crypto";
 import type { Addr, OutAttachment } from "./mime";
 import { sendMessage, SendError, pickReplyFrom } from "./send";
 import { smtpVerify } from "./smtp";
@@ -26,33 +28,105 @@ app.onError((err, c) => {
 });
 
 // ---------- 认证 ----------
+// 管理员密码首次访问时由用户设置，哈希保存在 settings 表（不走 getSettings/setSettings，避免被设置接口读写）。
+// 兼容旧部署：数据库里还没有密码时，若配置了 ADMIN_PASSWORD 环境变量则用它登录。
+const PW_KEY = "admin_password_hash";
+const MIN_PW = 8;
+
+type Auth =
+  | { mode: "setup" }
+  | { mode: "db"; hash: string; ver: string }
+  | { mode: "env"; password: string; ver: string };
+
+async function getAuth(env: Env): Promise<Auth> {
+  const hash = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(PW_KEY).first<string>("value");
+  if (hash) return { mode: "db", hash, ver: hash };
+  const legacy = (env as { ADMIN_PASSWORD?: string }).ADMIN_PASSWORD;
+  if (legacy) return { mode: "env", password: legacy, ver: "env" };
+  return { mode: "setup" };
+}
+
+async function checkAdminPassword(env: Env, auth: Auth, input: string): Promise<boolean> {
+  if (auth.mode === "db") return verifyPasswordHash(input, auth.hash);
+  if (auth.mode === "env") return checkPassword(env.APP_SECRET, input, auth.password);
+  return false;
+}
+
+function validatePassword(pw: unknown): string {
+  if (typeof pw !== "string" || pw.length < MIN_PW) throw new SendError(`密码至少 ${MIN_PW} 位`);
+  if (pw.length > 256) throw new SendError("密码过长");
+  return pw;
+}
+
+async function startSession(c: Context<{ Bindings: Env }>, ver: string) {
+  setCookie(c, COOKIE, await createSession(c.env.APP_SECRET, ver), {
+    httpOnly: true, secure: true, sameSite: "Strict", path: "/api", maxAge: 7 * 24 * 3600,
+  });
+}
+
+const failDelay = () => new Promise((r) => setTimeout(r, 800));
+
 app.use("*", async (c, next) => {
   // 跨站写请求拦截（配合 SameSite=Strict）
   if (c.req.method !== "GET") {
     const origin = c.req.header("origin");
     if (origin && new URL(origin).host !== new URL(c.req.url).host) return c.json({ error: "bad origin" }, 403);
   }
-  if (c.req.path === "/api/login" || c.req.path.startsWith("/api/public/")) return next();
-  if (!c.env.ADMIN_PASSWORD || !c.env.APP_SECRET) return c.json({ error: "服务端未配置 ADMIN_PASSWORD / APP_SECRET" }, 500);
-  if (!(await verifySession(c.env.APP_SECRET, getCookie(c, COOKIE)))) return c.json({ error: "unauthorized" }, 401);
+  if (c.req.path.startsWith("/api/public/")) return next();
+  if (!c.env.APP_SECRET) return c.json({ error: "服务端未配置 APP_SECRET" }, 500);
+  if (c.req.path === "/api/login" || c.req.path === "/api/setup") return next();
+  const auth = await getAuth(c.env);
+  if (auth.mode === "setup") return c.json({ error: "请先设置管理员密码", setup: true }, 401);
+  if (!(await verifySession(c.env.APP_SECRET, getCookie(c, COOKIE), auth.ver))) return c.json({ error: "unauthorized" }, 401);
   return next();
+});
+
+/** 登录页用：是否需要首次设置密码 */
+app.get("/public/auth", async (c) => c.json({ setup: (await getAuth(c.env)).mode === "setup" }));
+
+/** 首次设置管理员密码（仅在尚未设置时可用） */
+app.post("/setup", async (c) => {
+  const { password } = await c.req.json<{ password?: string }>();
+  const pw = validatePassword(password);
+  if ((await getAuth(c.env)).mode !== "setup") return c.json({ error: "管理员密码已设置，请直接登录" }, 409);
+  const hash = await hashPassword(pw);
+  // DO NOTHING 防止并发请求互相覆盖：只有第一个设置成功
+  const r = await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(PW_KEY, hash).run();
+  if (!r.meta.changes) return c.json({ error: "管理员密码已设置，请直接登录" }, 409);
+  await startSession(c, hash);
+  return c.json({ ok: true });
 });
 
 app.post("/login", async (c) => {
   const { password } = await c.req.json<{ password: string }>();
-  if (!c.env.ADMIN_PASSWORD || !c.env.APP_SECRET) return c.json({ error: "服务端未配置 ADMIN_PASSWORD / APP_SECRET" }, 500);
-  if (!(await checkPassword(c.env.APP_SECRET, password ?? "", c.env.ADMIN_PASSWORD))) {
-    await new Promise((r) => setTimeout(r, 800));
+  const auth = await getAuth(c.env);
+  if (auth.mode === "setup") return c.json({ error: "请先设置管理员密码", setup: true }, 409);
+  if (!(await checkAdminPassword(c.env, auth, password ?? ""))) {
+    await failDelay();
     return c.json({ error: "密码错误" }, 401);
   }
-  setCookie(c, COOKIE, await createSession(c.env.APP_SECRET), {
-    httpOnly: true, secure: true, sameSite: "Strict", path: "/api", maxAge: 7 * 24 * 3600,
-  });
+  await startSession(c, auth.ver);
   return c.json({ ok: true });
 });
 
 app.post("/logout", (c) => {
   deleteCookie(c, COOKIE, { path: "/api" });
+  return c.json({ ok: true });
+});
+
+/** 修改管理员密码；其他设备上的登录会失效 */
+app.post("/password", async (c) => {
+  const { current, password } = await c.req.json<{ current?: string; password?: string }>();
+  const pw = validatePassword(password);
+  const auth = await getAuth(c.env);
+  if (!(await checkAdminPassword(c.env, auth, current ?? ""))) {
+    await failDelay();
+    return c.json({ error: "当前密码不正确" }, 400);
+  }
+  const hash = await hashPassword(pw);
+  await c.env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(PW_KEY, hash).run();
+  await startSession(c, hash);
   return c.json({ ok: true });
 });
 

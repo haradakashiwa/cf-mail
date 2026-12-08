@@ -43,9 +43,6 @@
   "description": "Multi-source mail manager on Cloudflare Workers",
   "cloudflare": {
     "bindings": {
-      "ADMIN_PASSWORD": {
-        "description": "管理后台登录密码 / Admin login password. 请使用强密码 / Use a strong password."
-      },
       "APP_SECRET": {
         "description": "用于会话签名和加密保存的密码，设置后不要更改 / Signs sessions and encrypts stored credentials; do not change it later. Generate with `openssl rand -hex 32`."
       }

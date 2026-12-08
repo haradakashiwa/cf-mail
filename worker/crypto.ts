@@ -28,19 +28,44 @@ async function hmacKey(secret: string) {
 
 const SESSION_TTL = 7 * 24 * 3600;
 
-export async function createSession(secret: string): Promise<string> {
+/**
+ * 会话令牌：`exp.sig`，sig = HMAC(exp:ver)。
+ * ver 取自当前密码哈希，修改密码后旧会话全部失效。
+ */
+export async function createSession(secret: string, ver: string): Promise<string> {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), utf8(String(exp))));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), utf8(`${exp}:${ver}`)));
   return `${exp}.${b64url(sig)}`;
 }
 
-export async function verifySession(secret: string, token: string | undefined): Promise<boolean> {
+export async function verifySession(secret: string, token: string | undefined, ver: string): Promise<boolean> {
   if (!token) return false;
   const [expStr, sig] = token.split(".");
   const exp = Number(expStr);
   if (!exp || exp < Date.now() / 1000 || !sig) return false;
-  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), utf8(expStr)));
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), utf8(`${expStr}:${ver}`)));
   return timingSafeEqualStr(b64url(expected), sig);
+}
+
+// Workers 的 PBKDF2 迭代次数上限为 100000
+const PBKDF2_ITER = 100_000;
+
+async function pbkdf2(password: string, salt: Uint8Array, iter: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", utf8(password), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256));
+}
+
+/** 管理员密码哈希：pbkdf2$迭代次数$salt$hash */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2$${PBKDF2_ITER}$${bytesToBase64(salt)}$${bytesToBase64(await pbkdf2(password, salt, PBKDF2_ITER))}`;
+}
+
+export async function verifyPasswordHash(password: string, stored: string): Promise<boolean> {
+  const [alg, iterStr, saltB64, hashB64] = stored.split("$");
+  if (alg !== "pbkdf2" || !hashB64) return false;
+  const got = await pbkdf2(password, base64ToBytes(saltB64), Number(iterStr));
+  return timingSafeEqualStr(bytesToBase64(got), hashB64);
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {

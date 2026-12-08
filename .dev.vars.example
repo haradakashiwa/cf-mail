@@ -1,4 +1,3 @@
-# 管理后台登录密码 / Admin login password
-ADMIN_PASSWORD=change-me
 # 会话签名与凭据加密密钥（openssl rand -hex 32）/ Session + credential encryption key
+# 管理员密码不在这里配置：首次打开网页时设置 / The admin password is set in the browser on first visit
 APP_SECRET=replace-with-a-long-random-string
