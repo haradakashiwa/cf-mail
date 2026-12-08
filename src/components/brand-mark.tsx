@@ -6,11 +6,11 @@ import { cn } from "@/lib/utils";
 export function BrandMark({ className }: { className?: string }) {
   const { branding } = useBranding();
   if (branding.logo) {
-    return <img src={branding.logo} alt="" className={cn("size-7 shrink-0 rounded-md object-contain", className)} />;
+    return <img src={branding.logo} alt="" className={cn("size-8 shrink-0 rounded-lg object-contain", className)} />;
   }
   return (
-    <div className={cn("flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground", className)}>
-      <Mail className="size-[60%]" />
+    <div className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg bg-orange-500 text-white", className)}>
+      <Mail className="size-1/2" />
     </div>
   );
 }

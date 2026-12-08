@@ -32,7 +32,7 @@ export function LoginPage({ onLogin, initialError }: { onLogin: () => void; init
     <div className="flex min-h-svh items-center justify-center bg-muted/40 p-6">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <BrandMark className="mx-auto mb-2 size-10 rounded-lg" />
+          <BrandMark className="mx-auto mb-2 size-10 rounded-xl" />
           <CardTitle className="text-xl">{branding.name}</CardTitle>
           <CardDescription>多来源邮件管理</CardDescription>
         </CardHeader>
