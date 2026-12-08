@@ -422,6 +422,7 @@ function McpTab({ settings, onSaved }: { settings: SystemSettings; onSaved: (s: 
               </FieldDescription>
             </>
           ) : mcp.has_token ? (
+            <div>
             <Confirm
               title="重置 MCP 令牌？"
               description="旧令牌会立即失效，已接入的客户端需要更新配置。"
@@ -432,10 +433,13 @@ function McpTab({ settings, onSaved }: { settings: SystemSettings; onSaved: (s: 
                 {busy ? <Spinner /> : <RefreshCw />}重置令牌
               </Button>
             </Confirm>
+            </div>
           ) : (
-            <Button variant="outline" className="w-fit" disabled={busy} onClick={generate}>
-              {busy ? <Spinner /> : <KeyRound />}生成令牌
-            </Button>
+            <div>
+              <Button variant="outline" disabled={busy} onClick={generate}>
+                {busy ? <Spinner /> : <KeyRound />}生成令牌
+              </Button>
+            </div>
           )}
         </Field>
         {!mcp.enabled && (

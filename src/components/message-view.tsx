@@ -130,8 +130,12 @@ export function MessageView({ id, version, ai, onBack, onOpen, onChanged, onRead
       <div className="flex items-center gap-1 border-b px-3 py-2">
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="返回"><ArrowLeft /></Button>
         <Button size="sm" onClick={() => onCompose("reply", m)}><Reply />回复</Button>
-        <Button size="sm" variant="outline" onClick={() => onCompose("replyAll", m)}><ReplyAll />全部回复</Button>
-        <Button size="sm" variant="outline" onClick={() => onCompose("forward", m)}><Forward />转发</Button>
+        <Button size="sm" variant="outline" onClick={() => onCompose("replyAll", m)} aria-label="全部回复">
+          <ReplyAll /><span className="hidden sm:inline">全部回复</span>
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onCompose("forward", m)} aria-label="转发">
+          <Forward /><span className="hidden sm:inline">转发</span>
+        </Button>
         <div className="ml-auto flex items-center gap-0.5">
           <IconAction label={m.starred ? "取消星标" : "星标"} onClick={toggleStar}>
             <Star className={cn(m.starred && "fill-amber-400 text-amber-400")} />

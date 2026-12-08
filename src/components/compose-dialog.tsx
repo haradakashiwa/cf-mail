@@ -245,7 +245,7 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
               </SelectContent>
             </Select>
             <InputGroup className="flex-1">
-              <InputGroupAddon><InputGroupText>发件人</InputGroupText></InputGroupAddon>
+              <InputGroupAddon><InputGroupText className="whitespace-nowrap">发件人</InputGroupText></InputGroupAddon>
               <InputGroupInput
                 value={d.from}
                 onChange={set("from")}
@@ -266,7 +266,7 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
           )}
 
           <InputGroup>
-            <InputGroupAddon><InputGroupText className="w-10">收件人</InputGroupText></InputGroupAddon>
+            <InputGroupAddon><InputGroupText className="w-12 whitespace-nowrap">收件人</InputGroupText></InputGroupAddon>
             <InputGroupInput ref={toRef} value={d.to} onChange={set("to")} placeholder="a@example.com, 张三 <b@example.com>" />
             {!showCc && (
               <InputGroupAddon align="inline-end">
@@ -277,11 +277,11 @@ export function ComposeDialog({ init, accounts, ai, onClose, onSent }: {
           {showCc && (
             <>
               <InputGroup>
-                <InputGroupAddon><InputGroupText className="w-10">抄送</InputGroupText></InputGroupAddon>
+                <InputGroupAddon><InputGroupText className="w-12 whitespace-nowrap">抄送</InputGroupText></InputGroupAddon>
                 <InputGroupInput value={d.cc} onChange={set("cc")} />
               </InputGroup>
               <InputGroup>
-                <InputGroupAddon><InputGroupText className="w-10">密送</InputGroupText></InputGroupAddon>
+                <InputGroupAddon><InputGroupText className="w-12 whitespace-nowrap">密送</InputGroupText></InputGroupAddon>
                 <InputGroupInput value={d.bcc} onChange={set("bcc")} />
               </InputGroup>
             </>

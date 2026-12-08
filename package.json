@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,magenta \"wrangler dev --local\" \"vite\"",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "npm run build && npm run db:migrate && wrangler deploy",
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json",
     "types": "wrangler types",
-    "db:init": "wrangler d1 execute cf-mail --remote --file=schema.sql",
-    "db:init:local": "wrangler d1 execute cf-mail --local --file=schema.sql",
-    "build": "vite build"
+    "build": "vite build",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -39,5 +39,16 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "wrangler": "^4.171.0"
+  },
+  "description": "Multi-source mail manager on Cloudflare Workers",
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_PASSWORD": {
+        "description": "管理后台登录密码 / Admin login password. 请使用强密码 / Use a strong password."
+      },
+      "APP_SECRET": {
+        "description": "用于会话签名和加密保存的密码，设置后不要更改 / Signs sessions and encrypts stored credentials; do not change it later. Generate with `openssl rand -hex 32`."
+      }
+    }
   }
 }

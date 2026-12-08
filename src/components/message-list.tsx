@@ -286,7 +286,7 @@ function MessageItem({ m, active, accountName, className, ...rest }: React.Compo
         className={cn(
           "flex w-full flex-col gap-1 border-b px-4 py-3 text-left transition-colors hover:bg-muted/60",
           "data-[state=open]:bg-muted/80",
-          active && "bg-muted",
+          active && "bg-muted shadow-[inset_3px_0_0_var(--primary)]",
           className,
         )}
       >
