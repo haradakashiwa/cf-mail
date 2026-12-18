@@ -9,6 +9,7 @@ import { sendMessage, SendError, pickReplyFrom } from "./send";
 import { smtpVerify } from "./smtp";
 import { AiError, chat, composeEmail, summarize, translate, writeReply } from "./ai";
 import { handleMcp } from "./mcp";
+import { runAssistant, type ChatTurn } from "./assistant";
 import { getAiConfig, getSettings, LOGO_KEY, setSettings, sha256Hex, type Settings } from "./settings";
 import {
   deleteMessage, findAccountForAddress, getAccount, getMessage, ingestRaw, listMessages, type Account, type MessageRow,
@@ -608,6 +609,15 @@ app.post("/ai/compose", async (c) => {
     forwarding: !!b.forwarding,
   });
   return c.json(r);
+});
+
+/** AI 助手对话：切换账户、检索邮件、起草邮件（发送需用户在界面确认） */
+app.post("/ai/chat", async (c) => {
+  const b = await c.req.json<{ messages?: ChatTurn[]; account_id?: string }>();
+  if (!Array.isArray(b.messages)) throw new SendError("缺少对话内容");
+  const s = await getSettings(c.env);
+  const cfg = await requireAi(c.env);
+  return c.json(await runAssistant(c.env, cfg, { systemName: s.system_name, turns: b.messages, accountId: b.account_id ?? "" }));
 });
 
 // ---------- Worker 入口 ----------

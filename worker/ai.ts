@@ -14,6 +14,15 @@ const FALLBACK_MODELS = /^claude-(fable-5-[12]|opus-5|sonnet-5-5)/;
 
 type Effort = "low" | "medium";
 
+/** 按模型附加 effort 与拒答回退参数 */
+export function modelExtras(model: string, effort: Effort) {
+  return {
+    ...(EFFORT_MODELS.test(model) ? { output_config: { effort } } : {}),
+    // 拒答时由服务端自动换模型重试
+    ...(FALLBACK_MODELS.test(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+  };
+}
+
 /** 单次对话调用，返回纯文本 */
 export async function chat(cfg: AiConfig, system: string, user: string, effort: Effort = "low"): Promise<string> {
   if (!cfg.model) throw new AiError("未配置模型名称");
@@ -30,9 +39,7 @@ async function anthropicChat(cfg: AiConfig, system: string, user: string, effort
       max_tokens: 16000,
       system,
       messages: [{ role: "user", content: user }],
-      ...(EFFORT_MODELS.test(cfg.model) ? { output_config: { effort } } : {}),
-      // 拒答时由服务端自动换模型重试
-      ...(FALLBACK_MODELS.test(cfg.model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+      ...modelExtras(cfg.model, effort),
     });
     if (res.stop_reason === "refusal") throw new AiError("模型拒绝了该请求");
     const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();

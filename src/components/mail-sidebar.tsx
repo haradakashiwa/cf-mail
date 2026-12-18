@@ -1,4 +1,4 @@
-import { Inbox, LogOut, MailOpen, Send, Settings, SlidersHorizontal, SquarePen, Star, Trash2, type LucideIcon } from "lucide-react";
+import { Inbox, LogOut, MailOpen, Send, Settings, SlidersHorizontal, Sparkles, SquarePen, Star, Trash2, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -25,6 +25,7 @@ interface Props {
   onFolder: (f: Folder) => void;
   onAccount: (id: string) => void;
   onCompose: () => void;
+  onChat: () => void;
   onSettings: () => void;
   onSystemSettings: () => void;
   onLogout: () => void;
@@ -57,9 +58,12 @@ export function MailSidebar(p: Props) {
         <BrandMark />
         <span className="truncate font-semibold" title={branding.name}>{branding.name}</span>
       </div>
-      <div className="px-3 pb-3">
-        <Button className="w-full" onClick={p.onCompose}>
+      <div className="flex gap-2 px-3 pb-3">
+        <Button className="flex-1" onClick={p.onCompose}>
           <SquarePen />写邮件
+        </Button>
+        <Button variant="outline" size="icon" onClick={p.onChat} aria-label="AI 助手" title="AI 助手">
+          <Sparkles />
         </Button>
       </div>
       <ScrollArea className="min-h-0 flex-1">

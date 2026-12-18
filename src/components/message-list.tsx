@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArchiveRestore, Inbox, Mail, MailOpen, Menu, Paperclip, RefreshCw, Search, Settings, SlidersHorizontal, SquarePen, Star, StarOff, Trash2,
+  ArchiveRestore, Inbox, Mail, MailOpen, Menu, Paperclip, RefreshCw, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Star, StarOff, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -37,6 +37,7 @@ interface Props {
   onFolder: (f: Folder) => void;
   onAccount: (id: string) => void;
   onCompose: () => void;
+  onChat: () => void;
   onSettings: () => void;
   onSystemSettings: () => void;
   /** 右键操作改动了某封邮件：removed = 已移出当前列表；unread = 被标为未读 */
@@ -178,7 +179,10 @@ export function MessageList(p: Props) {
             </DropdownMenuContent>
           </DropdownMenu>
           <h1 className="truncate text-base font-semibold">{title}</h1>
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={p.onRefresh} aria-label="刷新" title="刷新">
+          <Button variant="ghost" size="icon-sm" className="ml-auto lg:hidden" onClick={p.onChat} aria-label="AI 助手" title="AI 助手">
+            <Sparkles />
+          </Button>
+          <Button variant="ghost" size="icon-sm" className="lg:ml-auto" onClick={p.onRefresh} aria-label="刷新" title="刷新">
             <RefreshCw className={cn(loading && "animate-spin")} />
           </Button>
         </div>

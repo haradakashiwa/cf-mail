@@ -91,6 +91,33 @@ export interface SystemSettings {
   mcp: { enabled: boolean; allow_send: boolean; has_token: boolean; endpoint: string };
 }
 
+export interface ChatRef {
+  id: string;
+  account_id: string;
+  subject: string;
+  from: string;
+  date: string;
+  snippet: string;
+}
+
+export interface ChatDraft {
+  account_id: string;
+  from: string;
+  to: string;
+  cc: string;
+  subject: string;
+  body: string;
+  reply_to_message_id?: string;
+  quote?: string;
+}
+
+export interface ChatResult {
+  reply: string;
+  account_id: string;
+  refs: ChatRef[];
+  drafts: ChatDraft[];
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);

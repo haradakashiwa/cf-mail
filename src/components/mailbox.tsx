@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ChatPanel } from "@/components/chat-panel";
 import { ComposeDialog, type ComposeInit } from "@/components/compose-dialog";
 import { MailSidebar } from "@/components/mail-sidebar";
 import { MessageList } from "@/components/message-list";
@@ -25,6 +26,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
   const [compose, setCompose] = useState<ComposeInit | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ enabled: false, language: "简体中文" });
 
   const applySystem = useCallback((s: SystemSettings) => {
@@ -71,7 +73,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
   }
 
   return (
-    <div className="flex h-svh overflow-hidden">
+    <div className={cn("flex h-svh overflow-hidden transition-[padding]", chatOpen && "sm:pr-[420px]")}>
       <MailSidebar
         className="hidden lg:flex"
         accounts={accounts}
@@ -81,6 +83,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
         onFolder={(f) => { setFolder(f); setSelectedId(null); }}
         onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
         onCompose={() => openCompose()}
+        onChat={() => setChatOpen((v) => !v)}
         onSettings={() => setSettingsOpen(true)}
         onSystemSettings={() => setSystemOpen(true)}
         onLogout={logout}
@@ -98,6 +101,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
         onFolder={(f) => { setFolder(f); setSelectedId(null); }}
         onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
         onCompose={() => openCompose()}
+        onChat={() => setChatOpen((v) => !v)}
         onSettings={() => setSettingsOpen(true)}
         onSystemSettings={() => setSystemOpen(true)}
         onItemChanged={(id, change) => {
@@ -125,6 +129,21 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
         />
       </main>
 
+      <ChatPanel
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        accounts={accounts}
+        accountId={accountId}
+        ai={ai}
+        onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
+        onOpenMessage={(id) => {
+          setSelectedId(id);
+          // 小屏上面板会盖住阅读区
+          if (window.matchMedia("(max-width: 639px)").matches) setChatOpen(false);
+        }}
+        onSent={refreshAll}
+        onSystemSettings={() => setSystemOpen(true)}
+      />
       <ComposeDialog
         init={compose}
         accounts={accounts}
