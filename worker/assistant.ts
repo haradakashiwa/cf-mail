@@ -68,7 +68,17 @@ interface ToolDef {
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const MAX_TURNS = 20;
-const MAX_STEPS = 8;
+const MAX_STEPS = 10;
+const MAX_TERMS = 6;
+/** 步数用完时附给模型的提示：不再调用工具，直接用已有信息作答 */
+const WRAP_UP =
+  "[Step limit reached] Do not call any more tools. Answer now with what you found so far; " +
+  "if you found nothing, say so briefly and list the keywords and accounts you searched.";
+
+/** 记录工具调用，便于 wrangler tail 排查 */
+function logCall(name: string, input: unknown, r: { text: string; isError: boolean }) {
+  console.log(JSON.stringify({ assistant_tool: name, input, error: r.isError ? r.text : undefined, bytes: r.text.length }));
+}
 const MAX_BODY = 12_000;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -145,13 +155,17 @@ const TOOLS: ToolDef[] = [
   {
     name: "search_messages",
     description:
-      "Search emails, newest first. Keywords match subject, sender, recipients and full body text. Searches the active account by default. " +
+      "Search emails. Each keyword is matched literally (substring) against subject, sender, recipients and full body text; " +
+      "an email matches if ANY keyword matches, and emails matching more keywords rank first, then newest. " +
+      "So put several short alternatives in one call instead of searching one long phrase at a time: split names into their distinctive parts " +
+      "and add other-language names, abbreviations and domains (e.g. for 中国电信北美公司: \"中国电信 电信 China Telecom CTA ctamericas\"). " +
+      "Searches the active account by default; if nothing turns up, retry with account \"all\". " +
       "Returns summaries; call get_message to read a full email before quoting details from it. " +
       "For broad questions (\"any unread?\", \"latest from Alice\") use filters without query.",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Keywords (space-separated, all must match)" },
+        query: { type: "string", description: `Up to ${MAX_TERMS} space-separated alternative keywords; any may match` },
         from: { type: "string", description: "Sender name or address fragment" },
         to: { type: "string", description: "Recipient address fragment" },
         account: { type: "string", description: 'Account id/email/name, or "all". Default: the active account' },
@@ -182,11 +196,13 @@ const TOOLS: ToolDef[] = [
       const folder = str(a.folder);
       if (folder === "inbox" || folder === "sent" || folder === "trash") where.push("folder = ?"), args.push(folder);
       else if (folder !== "any") where.push("folder != 'trash'");
-      for (const word of (str(a.query) ?? "").split(/\s+/).filter(Boolean).slice(0, 6)) {
-        const like = `%${word.replace(/[%_]/g, "")}%`;
-        where.push("(subject LIKE ? OR from_addr LIKE ? OR from_name LIKE ? OR to_json LIKE ? OR body_text LIKE ?)");
-        args.push(like, like, like, like, like);
-      }
+      // 关键词任一命中即可，按命中个数排序（D1 单条语句最多 100 个参数，关键词数需受限）
+      const terms = [...new Set((str(a.query) ?? "").split(/[\s,，、;；|]+/).map((w) => w.replace(/[%_"'“”]/g, "")).filter(Boolean))]
+        .slice(0, MAX_TERMS);
+      const hit = "(subject LIKE ? OR from_addr LIKE ? OR from_name LIKE ? OR to_json LIKE ? OR body_text LIKE ?)";
+      const likes = terms.flatMap((w) => Array(5).fill(`%${w}%`));
+      if (terms.length) where.push(`(${terms.map(() => hit).join(" OR ")})`), args.push(...likes);
+      const score = terms.length ? terms.map(() => `(CASE WHEN ${hit} THEN 1 ELSE 0 END)`).join(" + ") : "0";
       const from = str(a.from);
       if (from) where.push("(from_addr LIKE ? OR from_name LIKE ?)"), args.push(`%${from}%`, `%${from}%`);
       const to = str(a.to);
@@ -202,18 +218,22 @@ const TOOLS: ToolDef[] = [
 
       const { results } = await ctx.env.DB.prepare(
         `SELECT id, account_id, folder, thread_id, from_addr, from_name, to_json, subject, snippet, seen, starred, date,
-                attachments_json != '[]' AS has_attachments
-         FROM messages ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY date DESC LIMIT ?`,
-      ).bind(...args, limit).all<MessageRow & { has_attachments: number }>();
+                attachments_json != '[]' AS has_attachments, ${score} AS score
+         FROM messages ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY score DESC, date DESC LIMIT ?`,
+      ).bind(...likes, ...args, limit).all<MessageRow & { has_attachments: number; score: number }>();
 
       const accName = (id: string) => ctx.accounts.find((x) => x.id === id)?.name;
       return {
         searched: acc ? accName(acc) : "all accounts",
         count: results.length,
+        ...(results.length
+          ? {}
+          : { hint: acc ? 'No match. Try account "all", other keywords or fewer filters.' : "No match. Try other keywords or fewer filters." }),
         messages: results.map((m) => {
           addRef(ctx, m);
           return {
             id: m.id, account: accName(m.account_id), folder: m.folder, date: m.date, from: fromOf(m),
+            matched_keywords: terms.length ? m.score : undefined,
             to: (JSON.parse(m.to_json) as Addr[]).map((x) => x.email), subject: m.subject, snippet: m.snippet,
             unread: !m.seen || undefined, starred: !!m.starred || undefined, has_attachments: !!m.has_attachments || undefined,
           };
@@ -337,6 +357,7 @@ function systemPrompt(cfg: AiConfig, systemName: string): string {
     `What you can do with tools:\n` +
     `- Switch which mailbox the user is viewing (switch_account).\n` +
     `- Find and read emails (search_messages, get_message). Search before answering questions about mail; never invent emails, senders or content. ` +
+    `Put many alternative keywords into one search rather than many narrow searches. After about three searches with no result, stop and tell the user what you tried. ` +
     `When you mention an email, give its subject and sender so the user can recognise it; the app also shows the emails you looked at as clickable cards.\n` +
     `- Prepare emails and replies (draft_email, draft_reply). You cannot send: the user reviews the draft card and presses Send. ` +
     `After drafting, say in one line that the draft is ready to review; never say it was sent. ` +
@@ -403,19 +424,22 @@ async function anthropicLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns:
   );
 
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
+    for (let step = 0; ; step++) {
+      const last = step >= MAX_STEPS - 1;
       const res = await client.beta.messages.create({
         model: cfg.model,
         max_tokens: 16000,
         system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
         tools,
+        ...(last ? { tool_choice: { type: "none" as const } } : {}),
         messages,
         ...modelExtras(cfg.model, "low"),
       });
       if (res.stop_reason === "refusal") throw new AiError("模型拒绝了该请求");
       const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
       const calls = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-      if (res.stop_reason !== "tool_use" || !calls.length) {
+      if (res.stop_reason !== "tool_use" || !calls.length || last) {
+        if (!text && last) throw new AiError("没能在限定步骤内完成，请把问题说得更具体一些");
         if (res.stop_reason === "max_tokens" && !text) throw new AiError("回复过长被截断，请换个问法");
         return text || (ctx.drafts.length ? "草稿已准备好，请检查后发送。" : "（没有回复内容）");
       }
@@ -423,12 +447,20 @@ async function anthropicLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns:
       messages.push({ role: "assistant", content: res.content });
       // 顺序执行：switch_account 会影响后续工具的默认账户
       const results: { text: string; isError: boolean }[] = [];
-      for (const c of calls) results.push(await runTool(ctx, c.name, c.input));
+      for (const c of calls) {
+        const r = await runTool(ctx, c.name, c.input);
+        logCall(c.name, c.input, r);
+        results.push(r);
+      }
+      const wrapUp = step + 1 >= MAX_STEPS - 1;
       messages.push({
         role: "user",
-        content: calls.map((c, i) => ({
-          type: "tool_result" as const, tool_use_id: c.id, content: results[i].text, is_error: results[i].isError || undefined,
-        })),
+        content: [
+          ...calls.map((c, i) => ({
+            type: "tool_result" as const, tool_use_id: c.id, content: results[i].text, is_error: results[i].isError || undefined,
+          })),
+          ...(wrapUp ? [{ type: "text" as const, text: WRAP_UP }] : []),
+        ],
       });
     }
   } catch (e) {
@@ -438,7 +470,6 @@ async function anthropicLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns:
     if (e instanceof Anthropic.APIError) throw new AiError(`Anthropic API 错误 ${e.status ?? ""}：${e.message}`);
     throw e;
   }
-  throw new AiError("操作步骤过多，请把请求拆小一些");
 }
 
 interface OaMessage {
@@ -461,11 +492,13 @@ async function openaiLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns: Ch
     ),
   ];
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  for (let step = 0; ; step++) {
+    const last = step >= MAX_STEPS - 1;
+    if (last) messages.push({ role: "user", content: WRAP_UP });
     const res = await fetch(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json", ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
-      body: JSON.stringify({ model: cfg.model, messages, tools }),
+      body: JSON.stringify({ model: cfg.model, messages, tools, ...(last ? { tool_choice: "none" } : {}) }),
     });
     const data = (await res.json().catch(() => null)) as {
       choices?: { message?: OaMessage; finish_reason?: string }[];
@@ -478,7 +511,10 @@ async function openaiLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns: Ch
     const msg = data?.choices?.[0]?.message;
     if (!msg) throw new AiError("模型没有返回内容");
     const calls = msg.tool_calls ?? [];
-    if (!calls.length) return msg.content?.trim() || (ctx.drafts.length ? "草稿已准备好，请检查后发送。" : "（没有回复内容）");
+    if (!calls.length || last) {
+      if (!msg.content?.trim() && last) throw new AiError("没能在限定步骤内完成，请把问题说得更具体一些");
+      return msg.content?.trim() || (ctx.drafts.length ? "草稿已准备好，请检查后发送。" : "（没有回复内容）");
+    }
     messages.push({ role: "assistant", content: msg.content ?? null, tool_calls: calls });
     for (const c of calls) {
       let args: unknown = {};
@@ -489,8 +525,8 @@ async function openaiLoop(cfg: AiConfig, ctx: ToolCtx, system: string, turns: Ch
         continue;
       }
       const r = await runTool(ctx, c.function.name, args);
+      logCall(c.function.name, args, r);
       messages.push({ role: "tool", tool_call_id: c.id, content: r.isError ? `Error: ${r.text}` : r.text });
     }
   }
-  throw new AiError("操作步骤过多，请把请求拆小一些");
 }
