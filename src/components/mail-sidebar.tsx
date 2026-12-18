@@ -26,6 +26,7 @@ interface Props {
   onAccount: (id: string) => void;
   onCompose: () => void;
   onChat: () => void;
+  chatActive: boolean;
   onSettings: () => void;
   onSystemSettings: () => void;
   onLogout: () => void;
@@ -58,20 +59,19 @@ export function MailSidebar(p: Props) {
         <BrandMark />
         <span className="truncate font-semibold" title={branding.name}>{branding.name}</span>
       </div>
-      <div className="flex gap-2 px-3 pb-3">
-        <Button className="flex-1" onClick={p.onCompose}>
+      <div className="px-3 pb-3">
+        <Button className="w-full" onClick={p.onCompose}>
           <SquarePen />写邮件
-        </Button>
-        <Button variant="outline" size="icon" onClick={p.onChat} aria-label="AI 助手" title="AI 助手">
-          <Sparkles />
         </Button>
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <nav className="flex flex-col gap-0.5 px-3">
+          <NavItem active={p.chatActive} icon={Sparkles} label="AI 助手" onClick={p.onChat} />
+          <Separator className="my-2" />
           {FOLDERS.map((f) => (
             <NavItem
               key={f.id}
-              active={p.folder === f.id}
+              active={!p.chatActive && p.folder === f.id}
               icon={f.icon}
               label={f.label}
               count={f.id === "inbox" ? (p.accountId ? p.counts[p.accountId] : totalUnread) : undefined}

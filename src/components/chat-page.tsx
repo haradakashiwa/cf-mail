@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, Mail, RotateCcw, Send, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bot, Check, Mail, RotateCcw, Send, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,8 +34,10 @@ const SUGGESTIONS = [
 ];
 
 interface Props {
-  open: boolean;
-  onClose: () => void;
+  /** 页面当前可见（隐藏时保持挂载以保留对话） */
+  active: boolean;
+  onBack: () => void;
+  className?: string;
   accounts: Account[];
   accountId: string;
   ai: AiState;
@@ -45,7 +47,8 @@ interface Props {
   onSystemSettings: () => void;
 }
 
-export function ChatPanel(p: Props) {
+/** AI 助手对话页 */
+export function ChatPage(p: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,8 +60,8 @@ export function ChatPanel(p: Props) {
   }, [turns, busy]);
 
   useEffect(() => {
-    if (p.open) setTimeout(() => inputRef.current?.focus(), 50);
-  }, [p.open]);
+    if (p.active) setTimeout(() => inputRef.current?.focus(), 50);
+  }, [p.active]);
 
   const accName = (id: string) => p.accounts.find((a) => a.id === id)?.name ?? "";
 
@@ -123,18 +126,15 @@ export function ChatPanel(p: Props) {
   }
 
   return (
-    <aside
-      className={cn(
-        "fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l bg-background shadow-xl transition-transform sm:w-[420px]",
-        p.open ? "translate-x-0" : "pointer-events-none translate-x-full",
-      )}
-      aria-hidden={!p.open}
-    >
+    <section className={cn("flex h-full min-h-0 flex-col bg-background", p.className)}>
       <header className="flex items-center gap-2 border-b p-3">
-        <Sparkles className="size-4 text-muted-foreground" />
-        <h2 className="font-semibold">AI 助手</h2>
+        <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="返回邮件" title="返回邮件" onClick={p.onBack}>
+          <ArrowLeft />
+        </Button>
+        <Sparkles className="hidden size-4 text-muted-foreground lg:block" />
+        <h1 className="text-base font-semibold">AI 助手</h1>
         <Select value={p.accountId || ALL} onValueChange={(v) => p.onAccount(v === ALL ? "" : v)}>
-          <SelectTrigger size="sm" className="ml-auto max-w-44" aria-label="当前账户">
+          <SelectTrigger size="sm" className="ml-auto max-w-52" aria-label="当前账户">
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">
@@ -144,16 +144,13 @@ export function ChatPanel(p: Props) {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="ghost" size="icon-sm" aria-label="清空对话" title="清空对话" disabled={!turns.length || busy} onClick={() => setTurns([])}>
-          <RotateCcw />
-        </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="关闭" onClick={p.onClose}>
-          <X />
+        <Button variant="ghost" size="sm" disabled={!turns.length || busy} onClick={() => setTurns([])}>
+          <RotateCcw /><span className="hidden sm:inline">新对话</span>
         </Button>
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-4 p-4">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6">
           {!p.ai.enabled ? (
             <div className="mt-10 flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
               <Bot className="size-8" />
@@ -161,13 +158,19 @@ export function ChatPanel(p: Props) {
               <Button size="sm" variant="outline" onClick={p.onSystemSettings}>打开系统设置</Button>
             </div>
           ) : !turns.length ? (
-            <div className="mt-6 flex flex-col gap-3">
-              <p className="text-sm text-muted-foreground">
-                用自然语言管理邮件：切换账户、搜索和总结邮件、起草新邮件或回复。草稿需要你确认后才会发出。
-              </p>
+            <div className="mt-[12vh] flex flex-col items-center gap-6 text-center">
+              <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+                <Sparkles className="size-6 text-muted-foreground" />
+              </div>
               <div className="flex flex-col gap-1.5">
+                <h2 className="text-xl font-semibold">有什么可以帮你？</h2>
+                <p className="text-sm text-muted-foreground">
+                  切换账户、搜索和总结邮件、起草新邮件或回复。草稿需要你确认后才会发出。
+                </p>
+              </div>
+              <div className="grid w-full gap-2 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
-                  <Button key={s} variant="outline" size="sm" className="h-auto justify-start py-1.5 text-left font-normal whitespace-normal" onClick={() => send(s)}>
+                  <Button key={s} variant="outline" className="h-auto justify-start px-3 py-2.5 text-left font-normal whitespace-normal" onClick={() => send(s)}>
                     {s}
                   </Button>
                 ))}
@@ -176,14 +179,14 @@ export function ChatPanel(p: Props) {
           ) : (
             turns.map((t, ti) =>
               t.role === "user" ? (
-                <div key={ti} className="ml-10 self-end rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
+                <div key={ti} className="ml-12 self-end rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
                   {t.content}
                 </div>
               ) : (
                 <div key={ti} className="flex flex-col gap-2">
                   <div className={cn("text-sm leading-relaxed whitespace-pre-wrap", t.error && "text-destructive")}>{t.content}</div>
                   {!!t.refs?.length && (
-                    <div className="flex flex-col gap-1">
+                    <div className="grid gap-1.5 sm:grid-cols-2">
                       {t.refs.map((r) => (
                         <RefCard key={r.id} r={r} account={p.accountId ? "" : accName(r.account_id)} onOpen={() => p.onOpenMessage(r.id)} />
                       ))}
@@ -212,7 +215,7 @@ export function ChatPanel(p: Props) {
       </ScrollArea>
 
       <form
-        className="flex items-end gap-2 border-t p-3"
+        className="mx-auto flex w-full max-w-3xl items-end gap-2 px-4 pt-2 pb-4"
         onSubmit={(e) => {
           e.preventDefault();
           send();
@@ -231,13 +234,13 @@ export function ChatPanel(p: Props) {
             }
           }}
           placeholder={p.accountId ? `问问 ${accName(p.accountId)} 的邮件…` : "搜索邮件、切换账户、写邮件…"}
-          className="max-h-40 min-h-9 resize-none"
+          className="max-h-48 min-h-11 resize-none rounded-xl py-2.5"
         />
-        <Button type="submit" size="icon" aria-label="发送" disabled={busy || !input.trim() || !p.ai.enabled}>
+        <Button type="submit" size="icon-lg" className="rounded-xl" aria-label="发送" disabled={busy || !input.trim() || !p.ai.enabled}>
           <ArrowUp />
         </Button>
       </form>
-    </aside>
+    </section>
   );
 }
 

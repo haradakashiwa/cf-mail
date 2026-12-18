@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChatPanel } from "@/components/chat-panel";
+import { ChatPage } from "@/components/chat-page";
 import { ComposeDialog, type ComposeInit } from "@/components/compose-dialog";
 import { MailSidebar } from "@/components/mail-sidebar";
 import { MessageList } from "@/components/message-list";
@@ -26,7 +26,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
   const [compose, setCompose] = useState<ComposeInit | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
+  const [view, setView] = useState<"mail" | "chat">(() => (location.hash === "#chat" ? "chat" : "mail"));
   const [ai, setAi] = useState<AiState>({ enabled: false, language: "简体中文" });
 
   const applySystem = useCallback((s: SystemSettings) => {
@@ -67,29 +67,44 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
     setCompose({ ...init, defaultAccountId: accountId || accounts[0].id });
   }
 
+  // 视图与地址栏 #chat 同步，支持浏览器前进后退
+  useEffect(() => {
+    const onHash = () => setView(location.hash === "#chat" ? "chat" : "mail");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  function go(v: "mail" | "chat") {
+    if (v === view) return;
+    if (v === "chat") location.hash = "chat";
+    else history.pushState(null, "", location.pathname + location.search);
+    setView(v);
+  }
+
   async function logout() {
     await api("/logout", { method: "POST" }).catch(() => {});
     onLogout();
   }
 
   return (
-    <div className={cn("flex h-svh overflow-hidden transition-[padding]", chatOpen && "sm:pr-[420px]")}>
+    <div className="flex h-svh overflow-hidden">
       <MailSidebar
         className="hidden lg:flex"
         accounts={accounts}
         counts={counts}
         folder={folder}
         accountId={accountId}
-        onFolder={(f) => { setFolder(f); setSelectedId(null); }}
+        chatActive={view === "chat"}
+        onFolder={(f) => { setFolder(f); setSelectedId(null); go("mail"); }}
         onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
         onCompose={() => openCompose()}
-        onChat={() => setChatOpen((v) => !v)}
+        onChat={() => go("chat")}
         onSettings={() => setSettingsOpen(true)}
         onSystemSettings={() => setSystemOpen(true)}
         onLogout={logout}
       />
       <MessageList
-        className={cn("w-full md:w-[360px] md:shrink-0", selectedId && "hidden md:flex")}
+        className={cn("w-full md:w-[360px] md:shrink-0", (selectedId || view === "chat") && "hidden", selectedId && view === "mail" && "md:flex")}
         accounts={accounts}
         counts={counts}
         folder={folder}
@@ -101,7 +116,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
         onFolder={(f) => { setFolder(f); setSelectedId(null); }}
         onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
         onCompose={() => openCompose()}
-        onChat={() => setChatOpen((v) => !v)}
+        onChat={() => go("chat")}
         onSettings={() => setSettingsOpen(true)}
         onSystemSettings={() => setSystemOpen(true)}
         onItemChanged={(id, change) => {
@@ -112,7 +127,7 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
           else setViewVersion((v) => v + 1);
         }}
       />
-      <main className={cn("min-w-0 flex-1 border-l", !selectedId && "hidden md:block")}>
+      <main className={cn("min-w-0 flex-1 border-l", (!selectedId || view === "chat") && "hidden", !selectedId && view === "mail" && "md:block")}>
         <MessageView
           id={selectedId}
           version={viewVersion}
@@ -129,18 +144,15 @@ export function Mailbox({ onLogout }: { onLogout: () => void }) {
         />
       </main>
 
-      <ChatPanel
-        open={chatOpen}
-        onClose={() => setChatOpen(false)}
+      <ChatPage
+        className={cn("min-w-0 flex-1", view !== "chat" && "hidden")}
+        active={view === "chat"}
+        onBack={() => go("mail")}
         accounts={accounts}
         accountId={accountId}
         ai={ai}
         onAccount={(id) => { setAccountId(id); setSelectedId(null); }}
-        onOpenMessage={(id) => {
-          setSelectedId(id);
-          // 小屏上面板会盖住阅读区
-          if (window.matchMedia("(max-width: 639px)").matches) setChatOpen(false);
-        }}
+        onOpenMessage={(id) => { setSelectedId(id); go("mail"); }}
         onSent={refreshAll}
         onSystemSettings={() => setSystemOpen(true)}
       />
